@@ -85,6 +85,13 @@ protected:
 	// Godot mass/inertia/center-of-mass on top of the shape-derived values.
 	virtual void _shapes_changed() {}
 
+	// Explicit teleports must rebase any constraints anchored at the old pose.
+	virtual void _body_transform_changed() {}
+
+	// Body destruction implicitly removes attached joints. Subclasses must drop
+	// their owned handles before a world slot can be reused by another space.
+	virtual void _body_id_destroying() {}
+
 	// Bodies override these with their BODY_PARAM_FRICTION/BOUNCE values; areas keep the
 	// Box3D defaults since sensors never generate a collision response.
 	virtual float _get_shape_friction() const { return 0.6f; }

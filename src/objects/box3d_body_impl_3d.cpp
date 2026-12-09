@@ -2,6 +2,7 @@
 
 #include "../misc/type_conversions.hpp"
 #include "box3d_physics_direct_body_state_3d.hpp"
+#include "../spaces/box3d_space_3d.hpp"
 
 #include <box3d/box3d.h>
 
@@ -52,16 +53,14 @@ b3BodyId Box3DBodyImpl3D::_create_body_id(b3WorldId p_world_id) {
 	def.isAwake = true;
 	def.isBullet = ccd_enabled;
 	def.isEnabled = true;
-	def.motionLocks.linearX = axis_lock_linear_x;
-	def.motionLocks.linearY = axis_lock_linear_y;
-	def.motionLocks.linearZ = axis_lock_linear_z;
-	def.motionLocks.angularX = axis_lock_angular_x || mode == PhysicsServer3D::BODY_MODE_RIGID_LINEAR;
-	def.motionLocks.angularY = axis_lock_angular_y || mode == PhysicsServer3D::BODY_MODE_RIGID_LINEAR;
-	def.motionLocks.angularZ = axis_lock_angular_z || mode == PhysicsServer3D::BODY_MODE_RIGID_LINEAR;
+	def.fixedRotation = mode == PhysicsServer3D::BODY_MODE_RIGID_LINEAR ||
+			(axis_lock_angular_x && axis_lock_angular_y && axis_lock_angular_z);
 
 	// Mass data is not applied here: shape creation right after (rebuild_shapes) makes
 	// Box3D recompute it from shape density, so _shapes_changed() re-applies it then.
-	return b3CreateBody(p_world_id, &def);
+	const b3BodyId created = b3CreateBody(p_world_id, &def);
+	_configure_motion_locks(created);
+	return created;
 }
 
 void Box3DBodyImpl3D::set_mode(BodyMode p_mode) {
@@ -298,14 +297,66 @@ void Box3DBodyImpl3D::_update_motion_locks() {
 	if (!has_body_id()) {
 		return;
 	}
-	b3MotionLocks locks;
-	locks.linearX = axis_lock_linear_x;
-	locks.linearY = axis_lock_linear_y;
-	locks.linearZ = axis_lock_linear_z;
-	locks.angularX = axis_lock_angular_x || mode == PhysicsServer3D::BODY_MODE_RIGID_LINEAR;
-	locks.angularY = axis_lock_angular_y || mode == PhysicsServer3D::BODY_MODE_RIGID_LINEAR;
-	locks.angularZ = axis_lock_angular_z || mode == PhysicsServer3D::BODY_MODE_RIGID_LINEAR;
-	b3Body_SetMotionLocks(body_id, locks);
+	_configure_motion_locks(body_id);
+}
+
+void Box3DBodyImpl3D::_body_id_destroying() {
+	// b3DestroyBody removes these joints. A cached ID can become valid for an
+	// unrelated joint after the engine reuses its world slot, so never probe it
+	// again after this body leaves its space.
+	motion_lock_joint = b3_nullJointId;
+	motion_lock_angular_joint = b3_nullJointId;
+}
+
+void Box3DBodyImpl3D::_configure_motion_locks(b3BodyId p_body) {
+	if (B3_IS_NON_NULL(motion_lock_joint)) {
+		b3DestroyJoint(motion_lock_joint, false);
+	}
+	if (B3_IS_NON_NULL(motion_lock_angular_joint)) {
+		b3DestroyJoint(motion_lock_angular_joint, false);
+	}
+	motion_lock_joint = b3_nullJointId;
+	motion_lock_angular_joint = b3_nullJointId;
+	const int angular_count = int(axis_lock_angular_x) + int(axis_lock_angular_y) + int(axis_lock_angular_z);
+	b3Body_SetFixedRotation(p_body, mode == PhysicsServer3D::BODY_MODE_RIGID_LINEAR || angular_count == 3);
+	if (angular_count == 1) {
+		WARN_PRINT_ONCE("Box3D c49: a single angular-axis lock has no public native equivalent; this combination is unsupported.");
+	}
+	if (get_space() == nullptr || b3Body_GetType(p_body) != b3_dynamicBody ||
+			(!axis_lock_linear_x && !axis_lock_linear_y && !axis_lock_linear_z && angular_count != 2)) {
+		return;
+	}
+	// c49 replaces per-body linear locks with a world-anchored motion-lock joint.
+	b3MotionLockJointDef def = b3DefaultMotionLockJointDef();
+	def.base.bodyIdA = get_space()->get_constraint_anchor_id();
+	def.base.bodyIdB = p_body;
+	def.base.collideConnected = true;
+	const b3Transform transform = b3Body_GetTransform(p_body);
+	def.base.localFrameA.p = transform.p;
+	def.lockLinearX = axis_lock_linear_x;
+	def.lockLinearY = axis_lock_linear_y;
+	def.lockLinearZ = axis_lock_linear_z;
+	if (angular_count == 2 && mode != PhysicsServer3D::BODY_MODE_RIGID_LINEAR) {
+		// The joint permits only frame-A Z rotation. Keep linear axes world aligned;
+		// other free angular-axis combinations need a separate angular-only joint.
+		if (axis_lock_angular_x && axis_lock_angular_y) {
+			def.lockAngularXY = true;
+			def.base.localFrameB.q = b3Conjugate(transform.q);
+		} else {
+			b3MotionLockJointDef angular_def = b3DefaultMotionLockJointDef();
+			angular_def.base = def.base;
+			angular_def.base.localFrameA.q = !axis_lock_angular_x
+					? b3MakeQuatFromAxisAngle({0, 1, 0}, float(Math_PI * .5))
+					: b3MakeQuatFromAxisAngle({1, 0, 0}, float(-Math_PI * .5));
+			angular_def.base.localFrameB.q = b3InvMulQuat(transform.q, angular_def.base.localFrameA.q);
+			angular_def.lockAngularXY = true;
+			// Store this ID separately because both constraints may be present.
+			motion_lock_angular_joint = b3CreateMotionLockJoint(get_space()->get_world_id(), &angular_def);
+		}
+	}
+	if (axis_lock_linear_x || axis_lock_linear_y || axis_lock_linear_z || def.lockAngularXY) {
+		motion_lock_joint = b3CreateMotionLockJoint(get_space()->get_world_id(), &def);
+	}
 }
 
 void Box3DBodyImpl3D::apply_central_impulse(const Vector3& p_impulse) {

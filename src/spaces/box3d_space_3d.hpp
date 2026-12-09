@@ -28,6 +28,7 @@ public:
 	~Box3DSpace3D();
 
 	b3WorldId get_world_id() const { return world_id; }
+	b3BodyId get_constraint_anchor_id() const { return constraint_anchor_id; }
 
 	RID get_rid() const { return rid; }
 
@@ -103,6 +104,7 @@ private:
 
 	RID rid;
 	b3WorldId world_id = b3_nullWorldId;
+	b3BodyId constraint_anchor_id = b3_nullBodyId;
 	Box3DPhysicsDirectSpaceState3D* direct_state = nullptr;
 	Box3DAreaImpl3D* default_area = nullptr;
 

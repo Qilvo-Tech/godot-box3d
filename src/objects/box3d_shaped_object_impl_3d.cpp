@@ -242,6 +242,7 @@ void Box3DShapedObjectImpl3D::set_transform(const Transform3D& p_transform) {
 				_shapes_changed();
 			}
 		}
+		_body_transform_changed();
 	}
 }
 
@@ -464,6 +465,7 @@ void Box3DShapedObjectImpl3D::shape_data_changed(const Box3DShapeImpl3D* p_shape
 
 void Box3DShapedObjectImpl3D::_destroy_body_id() {
 	if (has_body_id()) {
+		_body_id_destroying();
 		for (auto& instance : shapes) {
 			if (instance.has_auxiliary_body_id()) {
 				b3DestroyBody(instance.get_auxiliary_body_id());
