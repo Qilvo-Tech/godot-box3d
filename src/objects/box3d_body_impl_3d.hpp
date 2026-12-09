@@ -179,6 +179,8 @@ public:
 
 protected:
 	b3BodyId _create_body_id(b3WorldId p_world_id) override;
+	void _body_transform_changed() override { _update_motion_locks(); }
+	void _body_id_destroying() override;
 
 	float _get_shape_friction() const override { return (float)friction; }
 

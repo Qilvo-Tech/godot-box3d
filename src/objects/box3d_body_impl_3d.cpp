@@ -300,11 +300,19 @@ void Box3DBodyImpl3D::_update_motion_locks() {
 	_configure_motion_locks(body_id);
 }
 
+void Box3DBodyImpl3D::_body_id_destroying() {
+	// b3DestroyBody removes these joints. A cached ID can become valid for an
+	// unrelated joint after the engine reuses its world slot, so never probe it
+	// again after this body leaves its space.
+	motion_lock_joint = b3_nullJointId;
+	motion_lock_angular_joint = b3_nullJointId;
+}
+
 void Box3DBodyImpl3D::_configure_motion_locks(b3BodyId p_body) {
-	if (b3Joint_IsValid(motion_lock_joint)) {
+	if (B3_IS_NON_NULL(motion_lock_joint)) {
 		b3DestroyJoint(motion_lock_joint, false);
 	}
-	if (b3Joint_IsValid(motion_lock_angular_joint)) {
+	if (B3_IS_NON_NULL(motion_lock_angular_joint)) {
 		b3DestroyJoint(motion_lock_angular_joint, false);
 	}
 	motion_lock_joint = b3_nullJointId;
