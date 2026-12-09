@@ -20,6 +20,8 @@ Box3DSpace3D::Box3DSpace3D() {
 	// With no task callbacks set, any count above 1 engages Box3D's internal scheduler.
 	def.workerCount = box3d_worker_count();
 	world_id = b3CreateWorld(&def);
+	const b3BodyDef anchor_def = b3DefaultBodyDef();
+	constraint_anchor_id = b3CreateBody(world_id, &anchor_def);
 
 	direct_state = memnew(Box3DPhysicsDirectSpaceState3D);
 	direct_state->set_space(this);

@@ -188,6 +188,9 @@ protected:
 
 private:
 	void _update_motion_locks();
+	void _configure_motion_locks(b3BodyId p_body);
+	b3JointId motion_lock_joint = b3_nullJointId;
+	b3JointId motion_lock_angular_joint = b3_nullJointId;
 
 	void _sync_force_integration_settings();
 
